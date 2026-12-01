@@ -91,7 +91,7 @@ final class Product
 
     public function fromPrice(): ?float
     {
-        $prices = array_filter(array_map(static fn(Offer $o) => $o->price, $this->offers), static fn($p) => $p !== null);
+        $prices = array_filter(array_map(static fn(Offer $o) => $o->price, $this->offers), static fn($p) => $p !== null && $p > 0);
         return $prices ? min($prices) : null;
     }
 

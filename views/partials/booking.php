@@ -70,7 +70,7 @@ $bookingData = ['currency' => $currency, 'needsEvent' => $needsEvent, 'offers' =
                                 $min = null;
                                 foreach ($entries as $en) {
                                     foreach ($en['offers'] as $of) {
-                                        if ($of['price'] !== null && ($min === null || $of['price'] < $min)) {
+                                        if ($of['price'] !== null && $of['price'] > 0 && ($min === null || $of['price'] < $min)) {
                                             $min = $of['price'];
                                         }
                                     }
