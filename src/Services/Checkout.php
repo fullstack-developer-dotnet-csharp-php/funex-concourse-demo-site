@@ -80,7 +80,7 @@ final class Checkout
         $provider = $this->gateway->provider();
         $chargeCurrency = $provider === 'stripe' ? Config::string('payments.stripe.currency') : Config::string('payments.cashfree.currency');
         $charge = $quote['amount'];
-        if ($quote['currency'] !== $chargeCurrency) {
+        if (strtolower($quote['currency']) !== strtolower($chargeCurrency)) {
             $rate = Config::string('payments.fx_rate');
             if ($rate === '' || !is_numeric($rate)) {
                 throw new RuntimeException('Tickets are priced in ' . $quote['currency'] . ' but payment is taken in ' . $chargeCurrency . '. Set an exchange rate on the settings page.');
