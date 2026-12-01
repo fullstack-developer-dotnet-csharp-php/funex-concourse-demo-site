@@ -34,14 +34,23 @@ final class Settings
                 ['sync.page_size', 'Sync page size', 'int', 'Attractions fetched per API call.', 10, 100],
                 ['sync.pages_per_run', 'Sync pages per run', 'int', 'Lower this if your host stops long scripts. The sync resumes where it stopped.', 1, 100],
             ],
-            'Payments (Cashfree)' => [
+            'Payments' => [
                 ['payments.enabled', 'Take payment before booking', 'bool', 'When off, the booking form sends the order straight to the supplier with no payment.'],
+                ['payments.provider', 'Payment gateway', 'select', 'Which gateway processes the charge.', ['cashfree' => 'Cashfree', 'stripe' => 'Stripe']],
+                ['payments.fx_rate', 'Exchange rate', 'decimal', 'Used only when ticket prices are in another currency than the one charged. Enter how many units of the charge currency equal 1 unit of the ticket currency, for example 1 USD = 83.50 INR. Leave blank if both currencies match; checkout is refused if they differ and this is blank.'],
+            ],
+            'Payments: Cashfree' => [
                 ['payments.cashfree.mode', 'Mode', 'select', 'Use sandbox with test keys first.', ['sandbox' => 'Sandbox (test)', 'production' => 'Production (live)']],
                 ['payments.cashfree.app_id', 'App ID (client id)', 'text', 'From the Cashfree dashboard, Developers, API Keys.'],
                 ['payments.cashfree.secret_key', 'Secret key', 'secret', 'Also used to verify webhooks. Leave blank to keep the saved key.'],
                 ['payments.cashfree.api_version', 'API version', 'text', 'Sent as x-api-version, for example 2023-08-01.'],
                 ['payments.cashfree.currency', 'Charge currency', 'text', 'Normally INR.'],
-                ['payments.fx_rate', 'Exchange rate', 'decimal', 'Used only when ticket prices are in another currency. Enter how many units of the charge currency equal 1 unit of the ticket currency, for example 1 USD = 83.50 INR. Leave blank if both currencies match; checkout is refused if they differ and this is blank.'],
+            ],
+            'Payments: Stripe' => [
+                ['payments.stripe.publishable_key', 'Publishable key', 'text', 'From the Stripe dashboard, Developers, API keys. Starts with pk_test_ or pk_live_.'],
+                ['payments.stripe.secret_key', 'Secret key', 'secret', 'From the Stripe dashboard, Developers, API keys. Leave blank to keep the saved key.'],
+                ['payments.stripe.webhook_secret', 'Webhook signing secret', 'secret', 'From the Stripe dashboard, Developers, Webhooks, for an endpoint at https://your-site/pay/webhook/stripe listening for checkout.session.completed. Leave blank to keep the saved key.'],
+                ['payments.stripe.currency', 'Charge currency', 'text', 'Three-letter ISO code, for example usd.'],
             ],
             'Hosting' => [
                 ['cron.key', 'Web cron key', 'secret', 'For hosts without cron. Call https://your-site/cron/sync?key=THIS_KEY every 15 minutes from a free cron service to keep the catalog fresh. Leave blank to keep the saved key; the URL stays disabled until a key is saved.'],
@@ -159,15 +168,29 @@ final class Settings
             }
         }
         if (($changes['payments.enabled'] ?? false) === true) {
-            $needs = ['payments.cashfree.app_id' => 'App ID', 'payments.cashfree.currency' => 'Charge currency', 'payments.cashfree.api_version' => 'API version'];
-            foreach ($needs as $path => $label) {
-                if (($changes[$path] ?? '') === '') {
-                    $errors[$path] = $label . ' is required when payments are on.';
+            $provider = $changes['payments.provider'] ?? Config::string('payments.provider');
+            if ($provider === 'stripe') {
+                $needs = ['payments.stripe.publishable_key' => 'Publishable key', 'payments.stripe.currency' => 'Charge currency'];
+                foreach ($needs as $path => $label) {
+                    if (($changes[$path] ?? '') === '') {
+                        $errors[$path] = $label . ' is required when payments are on.';
+                    }
                 }
-            }
-            $hasSecret = ($changes['payments.cashfree.secret_key'] ?? '') !== '' || self::hasSaved('payments.cashfree.secret_key');
-            if (!$hasSecret) {
-                $errors['payments.cashfree.secret_key'] = 'Secret key is required when payments are on.';
+                $hasSecret = ($changes['payments.stripe.secret_key'] ?? '') !== '' || self::hasSaved('payments.stripe.secret_key');
+                if (!$hasSecret) {
+                    $errors['payments.stripe.secret_key'] = 'Secret key is required when payments are on.';
+                }
+            } else {
+                $needs = ['payments.cashfree.app_id' => 'App ID', 'payments.cashfree.currency' => 'Charge currency', 'payments.cashfree.api_version' => 'API version'];
+                foreach ($needs as $path => $label) {
+                    if (($changes[$path] ?? '') === '') {
+                        $errors[$path] = $label . ' is required when payments are on.';
+                    }
+                }
+                $hasSecret = ($changes['payments.cashfree.secret_key'] ?? '') !== '' || self::hasSaved('payments.cashfree.secret_key');
+                if (!$hasSecret) {
+                    $errors['payments.cashfree.secret_key'] = 'Secret key is required when payments are on.';
+                }
             }
         }
         if ($errors === []) {

@@ -6,6 +6,27 @@
     <div id="pay-error" class="notice error" role="alert" hidden></div>
     <button id="pay-retry" class="btn btn-primary" type="button" hidden>Open payment page</button>
 </div>
+<?php if ($provider === 'stripe'): ?>
+<script>
+(function () {
+    var url = <?= json_encode($record['stripeCheckoutUrl'], JSON_HEX_TAG | JSON_HEX_AMP) ?>;
+    var errorEl = document.getElementById('pay-error');
+    var retry = document.getElementById('pay-retry');
+    function openCheckout() {
+        errorEl.hidden = true;
+        if (!url) {
+            errorEl.textContent = 'The payment page could not be opened.';
+            errorEl.hidden = false;
+            retry.hidden = false;
+            return;
+        }
+        window.location.href = url;
+    }
+    retry.addEventListener('click', openCheckout);
+    window.addEventListener('load', openCheckout);
+})();
+</script>
+<?php else: ?>
 <script src="https://sdk.cashfree.com/js/v3/cashfree.js"></script>
 <script>
 (function () {
@@ -30,3 +51,4 @@
     window.addEventListener('load', openCheckout);
 })();
 </script>
+<?php endif; ?>

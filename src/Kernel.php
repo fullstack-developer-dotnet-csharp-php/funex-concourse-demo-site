@@ -130,6 +130,7 @@ final class Kernel
         $r->add('GET', '/pay/result/{id}', fn(string $id) => $payments->result($id));
         $r->add('GET', '/pay/result/{id}/voucher', fn(string $id) => $payments->voucher($id));
         $r->add('POST', '/pay/webhook', fn() => $payments->webhook());
+        $r->add('POST', '/pay/webhook/stripe', fn() => $payments->stripeWebhook());
         $legal = new LegalController();
         $r->add('GET', '/terms', fn() => $legal->show('terms'));
         $r->add('GET', '/privacy', fn() => $legal->show('privacy'));
@@ -167,7 +168,7 @@ final class Kernel
                 ? 'Our ticket supplier is not responding right now. Please try again in a few minutes.'
                 : 'We could not complete this request with our ticket supplier. Please check your details and try again.';
         }
-        if ($e instanceof \App\Payments\CashfreeException) {
+        if ($e instanceof \App\Payments\CashfreeException || $e instanceof \App\Payments\StripeException) {
             return 'We could not start the payment. Nothing has been charged. Please try again.';
         }
         if ($e instanceof ForbiddenException || get_class($e) === \RuntimeException::class || get_class($e) === \InvalidArgumentException::class) {

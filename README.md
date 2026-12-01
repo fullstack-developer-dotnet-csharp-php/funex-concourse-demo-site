@@ -57,9 +57,13 @@ SleekDB 2.15 (MIT) is bundled in `lib/SleekDB`; see `lib/SleekDB/SOURCE.txt` for
 
 ## Settings page and payments
 
-Open `/admin/settings`. On first visit you are sent to `/admin/setup`: copy the token from `storage/setup-token.txt` (read it by FTP or the host file manager), choose an admin password and you are in. All settings (site, API key, catalog storage, Cashfree, logging) live on that one page and are saved to `storage/settings.json`. Each section has a "Test saved settings" button.
+Open `/admin/settings`. On first visit you are sent to `/admin/setup`: copy the token from `storage/setup-token.txt` (read it by FTP or the host file manager), choose an admin password and you are in. All settings (site, API key, catalog storage, Cashfree, Stripe, logging) live on that one page and are saved to `storage/settings.json`. Each section has a "Test saved settings" button.
 
-Cashfree: enter the App ID and Secret key, pick sandbox or production, and turn on "Take payment before booking". Checkout then works like this: the visitor pays on the Cashfree page, the site confirms the payment with Cashfree, and only then creates the booking with the supplier (with the payment reference as the idempotency key, so a double confirmation cannot book twice). The webhook URL `https://your-site/pay/webhook` can be added in the Cashfree dashboard as a backup confirmation. Ticket prices are in the supplier currency (USD on staging) while Cashfree charges INR, so set the exchange rate on the settings page.
+Payments: pick a gateway under "Payments" (Cashfree or Stripe) and turn on "Take payment before booking". Checkout works the same way for both: the visitor pays on the gateway's own page, the site confirms the payment with the gateway, and only then creates the booking with the supplier (with the payment reference as the idempotency key, so a double confirmation cannot book twice).
+
+Cashfree: enter the App ID and Secret key under "Payments: Cashfree" and pick sandbox or production. The webhook URL `https://your-site/pay/webhook` can be added in the Cashfree dashboard as a backup confirmation. Ticket prices are in the supplier currency (USD on staging) while Cashfree charges INR, so set the exchange rate on the settings page.
+
+Stripe: enter the Publishable key and Secret key under "Payments: Stripe" (from the Stripe dashboard, Developers, API keys; test mode keys start with `pk_test_`/`sk_test_`). Checkout uses a Stripe-hosted Checkout Session, so no card details ever touch this site. Add a webhook endpoint in the Stripe dashboard pointing at `https://your-site/pay/webhook/stripe`, listening for `checkout.session.completed`, and paste its signing secret into "Webhook signing secret" as a backup confirmation. Set the charge currency to match the ticket currency (for example `usd`) to avoid needing an exchange rate.
 
 Order pages (`/orders`) now require the admin login.
 

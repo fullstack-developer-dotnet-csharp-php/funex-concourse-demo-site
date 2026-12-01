@@ -28,7 +28,9 @@ final class PaymentController
         if ($record['status'] !== 'awaiting_payment') {
             return Response::redirect('/pay/result/' . rawurlencode($id));
         }
-        return $this->page('pay/checkout', 'Payment', ['record' => $record, 'mode' => $this->gateway->cashfree()->mode()]);
+        $provider = $record['provider'] ?? 'cashfree';
+        $mode = $provider === 'stripe' ? (str_starts_with($this->gateway->stripe()->publishableKey(), 'pk_live_') ? 'production' : 'sandbox') : $this->gateway->cashfree()->mode();
+        return $this->page('pay/checkout', 'Payment', ['record' => $record, 'provider' => $provider, 'mode' => $mode]);
     }
 
     public function returned(): Response
@@ -85,6 +87,24 @@ final class PaymentController
         $type = is_array($payload) ? (string) ($payload['type'] ?? '') : '';
         Log::info('Cashfree webhook received', ['type' => $type, 'order' => $orderId]);
         if ($orderId !== '' && $this->gateway->pending()->get($orderId) !== null && $type === 'PAYMENT_SUCCESS_WEBHOOK') {
+            $this->gateway->checkout()->finalize($orderId);
+        }
+        return Response::text('ok', 'text/plain');
+    }
+
+    public function stripeWebhook(): Response
+    {
+        $raw = (string) file_get_contents('php://input');
+        $signature = (string) ($_SERVER['HTTP_STRIPE_SIGNATURE'] ?? '');
+        if (!$this->gateway->stripe()->verifyWebhook($raw, $signature)) {
+            Log::warning('Stripe webhook rejected: bad signature');
+            return Response::text('invalid signature', 'text/plain', 401);
+        }
+        $payload = json_decode($raw, true);
+        $type = is_array($payload) ? (string) ($payload['type'] ?? '') : '';
+        $orderId = is_array($payload) ? (string) ($payload['data']['object']['client_reference_id'] ?? '') : '';
+        Log::info('Stripe webhook received', ['type' => $type, 'order' => $orderId]);
+        if ($orderId !== '' && $this->gateway->pending()->get($orderId) !== null && $type === 'checkout.session.completed') {
             $this->gateway->checkout()->finalize($orderId);
         }
         return Response::text('ok', 'text/plain');

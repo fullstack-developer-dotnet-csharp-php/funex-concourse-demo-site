@@ -10,6 +10,7 @@ use App\Support\Config;
 final class Gateway
 {
     private ?Cashfree $cashfree = null;
+    private ?Stripe $stripe = null;
     private ?PendingStore $pending = null;
     private ?Checkout $checkout = null;
 
@@ -22,6 +23,11 @@ final class Gateway
         return Config::bool('payments.enabled');
     }
 
+    public function provider(): string
+    {
+        return Config::string('payments.provider') === 'stripe' ? 'stripe' : 'cashfree';
+    }
+
     public function cashfree(): Cashfree
     {
         return $this->cashfree ??= new Cashfree(
@@ -32,6 +38,15 @@ final class Gateway
         );
     }
 
+    public function stripe(): Stripe
+    {
+        return $this->stripe ??= new Stripe(
+            Config::string('payments.stripe.secret_key'),
+            Config::string('payments.stripe.publishable_key'),
+            Config::string('payments.stripe.webhook_secret')
+        );
+    }
+
     public function pending(): PendingStore
     {
         return $this->pending ??= new PendingStore(__DIR__ . '/../../storage/payments');
@@ -39,6 +54,6 @@ final class Gateway
 
     public function checkout(): Checkout
     {
-        return $this->checkout ??= new Checkout($this->api, $this->cashfree(), $this->pending());
+        return $this->checkout ??= new Checkout($this->api, $this, $this->pending());
     }
 }

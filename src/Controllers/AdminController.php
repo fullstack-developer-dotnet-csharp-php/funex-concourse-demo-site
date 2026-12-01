@@ -6,6 +6,8 @@ namespace App\Controllers;
 use App\Api\Client;
 use App\Payments\Cashfree;
 use App\Payments\CashfreeException;
+use App\Payments\Stripe;
+use App\Payments\StripeException;
 use App\Services\Concourse;
 use App\Store\StoreFactory;
 use App\Support\Admin;
@@ -155,6 +157,7 @@ final class AdminController
             $message = match ($target) {
                 'api' => $this->testApi(),
                 'cashfree' => $this->testCashfree(),
+                'stripe' => $this->testStripe(),
                 'store' => $this->testStore(),
                 default => throw new \InvalidArgumentException('Unknown test: ' . $target),
             };
@@ -183,6 +186,21 @@ final class AdminController
             throw $e;
         }
         return 'Cashfree answered (' . $cf->mode() . ' mode).';
+    }
+
+    private function testStripe(): string
+    {
+        $stripe = new Stripe(Config::string('payments.stripe.secret_key'), Config::string('payments.stripe.publishable_key'), Config::string('payments.stripe.webhook_secret'));
+        $mode = str_starts_with(Config::string('payments.stripe.publishable_key'), 'pk_live_') ? 'production' : 'sandbox';
+        try {
+            $stripe->getCheckoutSession('cs_test_connection_test_does_not_exist');
+        } catch (StripeException $e) {
+            if ($e->status === 404 || $e->errorCode === 'resource_missing') {
+                return 'Stripe accepted the credentials (' . $mode . ' mode).';
+            }
+            throw $e;
+        }
+        return 'Stripe answered (' . $mode . ' mode).';
     }
 
     private function testStore(): string

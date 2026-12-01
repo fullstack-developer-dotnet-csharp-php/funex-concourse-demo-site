@@ -9,7 +9,7 @@ $value = static function (string $path) use ($posted) {
     }
     return Config::get($path);
 };
-$tests = ['FunEx Concourse API' => 'api', 'Catalog storage' => 'store', 'Payments (Cashfree)' => 'cashfree'];
+$tests = ['FunEx Concourse API' => 'api', 'Catalog storage' => 'store', 'Payments: Cashfree' => 'cashfree', 'Payments: Stripe' => 'stripe'];
 ?>
 <div class="container page-head">
     <h1>Settings</h1>

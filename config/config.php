@@ -40,6 +40,7 @@ $config = [
     ],
     'payments' => [
         'enabled' => false,
+        'provider' => 'cashfree',
         'fx_rate' => '',
         'cashfree' => [
             'mode' => 'sandbox',
@@ -47,6 +48,12 @@ $config = [
             'secret_key' => '',
             'api_version' => '2023-08-01',
             'currency' => 'INR',
+        ],
+        'stripe' => [
+            'publishable_key' => '',
+            'secret_key' => '',
+            'webhook_secret' => '',
+            'currency' => 'usd',
         ],
     ],
     'cron' => [

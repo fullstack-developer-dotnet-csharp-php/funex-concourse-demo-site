@@ -4,9 +4,10 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Models\Product;
-use App\Payments\Cashfree;
 use App\Payments\CashfreeException;
+use App\Payments\Gateway;
 use App\Payments\PendingStore;
+use App\Payments\StripeException;
 use App\Support\Config;
 use App\Support\Log;
 use RuntimeException;
@@ -14,7 +15,7 @@ use Throwable;
 
 final class Checkout
 {
-    public function __construct(private Concourse $api, private Cashfree $cashfree, private PendingStore $pending)
+    public function __construct(private Concourse $api, private Gateway $gateway, private PendingStore $pending)
     {
     }
 
@@ -76,7 +77,8 @@ final class Checkout
     public function start(string $attractionId, Product $product, array $body, array $quantities, array $customer, string $eventKey, string $visitDate): string
     {
         $quote = $this->quote($attractionId, $product, $quantities, $eventKey, $visitDate);
-        $chargeCurrency = Config::string('payments.cashfree.currency');
+        $provider = $this->gateway->provider();
+        $chargeCurrency = $provider === 'stripe' ? Config::string('payments.stripe.currency') : Config::string('payments.cashfree.currency');
         $charge = $quote['amount'];
         if ($quote['currency'] !== $chargeCurrency) {
             $rate = Config::string('payments.fx_rate');
@@ -99,16 +101,13 @@ final class Checkout
             'chargeAmount' => $charge,
             'chargeCurrency' => $chargeCurrency,
             'customer' => $customer,
+            'provider' => $provider,
         ]);
 
-        $meta = ['return_url' => abs_url('/pay/return?order_id={order_id}')];
-        if (str_starts_with(base_url(), 'https://')) {
-            $meta['notify_url'] = abs_url('/pay/webhook');
-        } else {
-            Log::notice('Payment webhook URL not sent because the site is not on https', ['base' => base_url()]);
-        }
         try {
-            $order = $this->createGatewayOrder($id, $charge, $chargeCurrency, $product, $customer, $meta);
+            $result = $provider === 'stripe'
+                ? $this->startStripe($id, $charge, $chargeCurrency, $product, $customer)
+                : $this->startCashfree($id, $charge, $chargeCurrency, $product, $customer);
         } catch (Throwable $e) {
             $this->pending->mutate($id, static function (array $r) use ($e): array {
                 $r['status'] = 'gateway_error';
@@ -117,21 +116,23 @@ final class Checkout
             });
             throw $e;
         }
-        if (empty($order['payment_session_id'])) {
-            throw new RuntimeException('Cashfree did not return a payment session.');
-        }
-        $this->pending->mutate($id, static function (array $r) use ($order): array {
+        $this->pending->mutate($id, static function (array $r) use ($result): array {
             $r['status'] = 'awaiting_payment';
-            $r['paymentSessionId'] = $order['payment_session_id'];
-            return $r;
+            return $r + $result;
         });
-        Log::info('Payment started', ['ref' => $id, 'amount' => $charge, 'currency' => $chargeCurrency]);
+        Log::info('Payment started', ['ref' => $id, 'provider' => $provider, 'amount' => $charge, 'currency' => $chargeCurrency]);
         return $id;
     }
 
-    private function createGatewayOrder(string $id, float $charge, string $chargeCurrency, Product $product, array $customer, array $meta): array
+    private function startCashfree(string $id, float $charge, string $chargeCurrency, Product $product, array $customer): array
     {
-        return $this->cashfree->createOrder([
+        $meta = ['return_url' => abs_url('/pay/return?order_id={order_id}')];
+        if (str_starts_with(base_url(), 'https://')) {
+            $meta['notify_url'] = abs_url('/pay/webhook');
+        } else {
+            Log::notice('Payment webhook URL not sent because the site is not on https', ['base' => base_url()]);
+        }
+        $order = $this->gateway->cashfree()->createOrder([
             'order_id' => $id,
             'order_amount' => $charge,
             'order_currency' => $chargeCurrency,
@@ -144,6 +145,34 @@ final class Checkout
             ],
             'order_meta' => $meta,
         ]);
+        if (empty($order['payment_session_id'])) {
+            throw new RuntimeException('Cashfree did not return a payment session.');
+        }
+        return ['paymentSessionId' => $order['payment_session_id']];
+    }
+
+    private function startStripe(string $id, float $charge, string $chargeCurrency, Product $product, array $customer): array
+    {
+        $session = $this->gateway->stripe()->createCheckoutSession([
+            'mode' => 'payment',
+            'client_reference_id' => $id,
+            'customer_email' => $customer['email'],
+            'success_url' => abs_url('/pay/return?order_id=' . rawurlencode($id)),
+            'cancel_url' => abs_url('/pay/checkout/' . rawurlencode($id)),
+            'metadata' => ['order_id' => $id],
+            'line_items' => [[
+                'quantity' => 1,
+                'price_data' => [
+                    'currency' => $chargeCurrency,
+                    'unit_amount' => (int) round($charge * 100),
+                    'product_data' => ['name' => mb_substr($product->name, 0, 250)],
+                ],
+            ]],
+        ]);
+        if (empty($session['id']) || empty($session['url'])) {
+            throw new RuntimeException('Stripe did not return a checkout session.');
+        }
+        return ['stripeSessionId' => $session['id'], 'stripeCheckoutUrl' => $session['url']];
     }
 
     public function finalize(string $id): array
@@ -156,25 +185,14 @@ final class Checkout
             return $record;
         }
 
-        try {
-            $cf = $this->cashfree->getOrder($id);
-        } catch (CashfreeException $e) {
-            Log::exception($e, 'Could not confirm payment with Cashfree');
-            throw $e;
+        $provider = $record['provider'] ?? 'cashfree';
+        if ($provider === 'stripe') {
+            $paid = $this->confirmStripe($id, $record);
+        } else {
+            $paid = $this->confirmCashfree($id, $record);
         }
-        $status = (string) ($cf['order_status'] ?? '');
-        if ($status !== 'PAID') {
-            return $this->pending->mutate($id, static function (array $r) use ($status): array {
-                $r['gatewayStatus'] = $status;
-                if (in_array($status, ['EXPIRED', 'TERMINATED', 'TERMINATION_REQUESTED'], true)) {
-                    $r['status'] = 'payment_failed';
-                }
-                return $r;
-            });
-        }
-        if (abs((float) ($cf['order_amount'] ?? 0) - (float) $record['chargeAmount']) > 0.001 || ($cf['order_currency'] ?? '') !== $record['chargeCurrency']) {
-            Log::critical('Paid amount does not match the checkout amount', ['ref' => $id, 'expected' => $record['chargeAmount'], 'got' => $cf['order_amount'] ?? null]);
-            throw new RuntimeException('The paid amount does not match the order. Contact support with reference ' . $id . '.');
+        if ($paid === null) {
+            return $this->pending->get($id);
         }
 
         return $this->pending->mutate($id, function (array $r) use ($id): array {
@@ -196,5 +214,58 @@ final class Checkout
             }
             return $r;
         });
+    }
+
+    private function confirmCashfree(string $id, array $record): ?bool
+    {
+        try {
+            $cf = $this->gateway->cashfree()->getOrder($id);
+        } catch (CashfreeException $e) {
+            Log::exception($e, 'Could not confirm payment with Cashfree');
+            throw $e;
+        }
+        $status = (string) ($cf['order_status'] ?? '');
+        if ($status !== 'PAID') {
+            $this->pending->mutate($id, static function (array $r) use ($status): array {
+                $r['gatewayStatus'] = $status;
+                if (in_array($status, ['EXPIRED', 'TERMINATED', 'TERMINATION_REQUESTED'], true)) {
+                    $r['status'] = 'payment_failed';
+                }
+                return $r;
+            });
+            return null;
+        }
+        if (abs((float) ($cf['order_amount'] ?? 0) - (float) $record['chargeAmount']) > 0.001 || ($cf['order_currency'] ?? '') !== $record['chargeCurrency']) {
+            Log::critical('Paid amount does not match the checkout amount', ['ref' => $id, 'expected' => $record['chargeAmount'], 'got' => $cf['order_amount'] ?? null]);
+            throw new RuntimeException('The paid amount does not match the order. Contact support with reference ' . $id . '.');
+        }
+        return true;
+    }
+
+    private function confirmStripe(string $id, array $record): ?bool
+    {
+        try {
+            $session = $this->gateway->stripe()->getCheckoutSession($record['stripeSessionId'] ?? $id);
+        } catch (StripeException $e) {
+            Log::exception($e, 'Could not confirm payment with Stripe');
+            throw $e;
+        }
+        $status = (string) ($session['payment_status'] ?? '');
+        if ($status !== 'paid') {
+            $this->pending->mutate($id, static function (array $r) use ($session): array {
+                $r['gatewayStatus'] = (string) ($session['status'] ?? $session['payment_status'] ?? '');
+                if (($session['status'] ?? '') === 'expired') {
+                    $r['status'] = 'payment_failed';
+                }
+                return $r;
+            });
+            return null;
+        }
+        $paidAmount = ((int) ($session['amount_total'] ?? 0)) / 100;
+        if (abs($paidAmount - (float) $record['chargeAmount']) > 0.001 || strtolower((string) ($session['currency'] ?? '')) !== strtolower((string) $record['chargeCurrency'])) {
+            Log::critical('Paid amount does not match the checkout amount', ['ref' => $id, 'expected' => $record['chargeAmount'], 'got' => $paidAmount]);
+            throw new RuntimeException('The paid amount does not match the order. Contact support with reference ' . $id . '.');
+        }
+        return true;
     }
 }

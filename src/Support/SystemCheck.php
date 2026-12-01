@@ -56,7 +56,9 @@ final class SystemCheck
         }
 
         $add('Web cron key set', Config::string('cron.key') !== '' ? true : null, Config::string('cron.key') !== '' ? '' : 'not set (optional)', 'Optional. Set it on the settings page if your host has no cron, then call /cron/sync?key=... from a free cron service.');
-        $add('Payments', null, Config::bool('payments.enabled') ? 'on (' . Config::string('payments.cashfree.mode') . ')' : 'off');
+        $provider = Config::string('payments.provider') === 'stripe' ? 'stripe' : 'cashfree';
+        $providerMode = $provider === 'stripe' ? (str_starts_with(Config::string('payments.stripe.publishable_key'), 'pk_live_') ? 'production' : 'sandbox') : Config::string('payments.cashfree.mode');
+        $add('Payments', null, Config::bool('payments.enabled') ? 'on (' . $provider . ', ' . $providerMode . ')' : 'off');
 
         if ($web) {
             foreach (self::exposure() as $row) {
