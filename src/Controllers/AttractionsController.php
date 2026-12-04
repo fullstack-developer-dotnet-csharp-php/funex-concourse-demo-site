@@ -75,7 +75,7 @@ final class AttractionsController
         $q = input($_GET, 'q');
         $rows = [];
         if (mb_strlen($q) >= 3) {
-            foreach ($this->catalog->search($q, 8) as $a) {
+            foreach ($this->catalog->suggest($q, 8) as $a) {
                 $rows[] = ['name' => $a->name, 'place' => $a->place(), 'url' => $a->path(), 'image' => $a->heroImageUrl ?? $a->logoUrl, 'price' => $a->startingPrice];
             }
         }

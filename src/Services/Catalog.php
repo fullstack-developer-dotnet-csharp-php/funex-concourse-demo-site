@@ -10,6 +10,8 @@ use App\Support\FileCache;
 
 final class Catalog
 {
+    private const INDEX_TTL = 604800;
+
     private ?array $all = null;
 
     public function __construct(private Concourse $api, private FileCache $cache, private CatalogStore $store)
@@ -21,12 +23,23 @@ final class Catalog
         if ($this->all !== null) {
             return $this->all;
         }
-        $rows = $this->store->all();
-        if ($rows === []) {
-            throw new \App\Support\CatalogEmptyException('The catalog store is empty. Load it from the System page or run php bin/sync.php --all.');
+        $key = 'catalog-light-' . ($this->store->meta('sync.last_finished') ?? 'none');
+        $rows = $this->cache->get($key, self::INDEX_TTL);
+        if ($rows === null) {
+            $source = $this->store->all();
+            if ($source === []) {
+                throw new \App\Support\CatalogEmptyException('The catalog store is empty. Load it from the System page or run php bin/sync.php --all.');
+            }
+            $rows = [];
+            foreach ($source as $r) {
+                $a = Attraction::fromArray($r);
+                if ($a->bookable) {
+                    $rows[] = $a->toRow();
+                }
+            }
+            $this->cache->put($key, $rows);
         }
-        $all = array_map(static fn(array $r) => Attraction::fromArray($r), $rows);
-        return $this->all = array_values(array_filter($all, static fn(Attraction $a) => $a->bookable));
+        return $this->all = array_map(static fn(array $r) => Attraction::fromArray($r), $rows);
     }
 
     public function navigation(int $limit): array
@@ -89,7 +102,16 @@ final class Catalog
 
     public function suggest(string $q, int $limit): array
     {
-        return $this->search($q, $limit);
+        $tokens = $this->tokens($q);
+        if ($tokens === []) {
+            return [];
+        }
+        $pool = $this->all();
+        $ranked = $this->rank($pool, $tokens, $q, false);
+        if ($ranked === []) {
+            $ranked = $this->rank($pool, $tokens, $q, true);
+        }
+        return array_slice($ranked, 0, $limit);
     }
 
     private function tokens(string $q): array
