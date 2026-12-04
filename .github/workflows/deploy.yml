@@ -1,0 +1,51 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: PHP lint
+        run: |
+          status=0
+          while IFS= read -r f; do php -l "$f" > /dev/null || status=1; done < <(git ls-files '*.php')
+          exit $status
+      - name: JS syntax
+        run: |
+          status=0
+          while IFS= read -r f; do node --check "$f" || status=1; done < <(git ls-files 'public/assets/js/*.js')
+          exit $status
+
+  deploy:
+    needs: check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure SSH
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "${{ secrets.DEPLOY_SSH_KEY }}" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -H "${{ secrets.DEPLOY_HOST }}" >> ~/.ssh/known_hosts
+      - name: Rsync to server
+        run: |
+          rsync -az --itemize-changes \
+            -e "ssh -i ~/.ssh/deploy_key" \
+            --exclude 'config/config.local.php' \
+            bin lib src views public config .htaccess \
+            "${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}:${{ secrets.DEPLOY_PATH }}/"
