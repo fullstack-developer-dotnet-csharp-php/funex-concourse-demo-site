@@ -357,6 +357,7 @@
             (offer.travellerFields || []).forEach(function (f) {
                 if (f.per !== 'booking' || f.field === 'firstName' || f.field === 'lastName' || f.field === 'email') { return; }
                 var key = f.field === 'phone' ? 'guest_phone' : 'guest_dob';
+                if (key === 'guest_phone' && form.querySelector('[name="guest[phone]"]')) { return; }
                 if (seen[key]) { return; }
                 seen[key] = true;
                 bookingFields.appendChild(field('answers[' + key + ']', fieldLabels[f.field], fieldTypes[f.field], f.required, null, saved));

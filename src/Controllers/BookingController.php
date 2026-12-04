@@ -37,6 +37,17 @@ final class BookingController
             throw new RuntimeException('Guest first and last name are required.');
         }
 
+        $guestPhone = trim((string) ($guest['phone'] ?? ''));
+        if ($guestPhone !== '' && trim((string) ($_POST['answers']['guest_phone'] ?? '')) === '') {
+            foreach ($product->offers as $o) {
+                foreach ($o->travellerFields as $f) {
+                    if (($f['field'] ?? '') === 'phone' && ($f['per'] ?? '') === 'booking' && (int) ($quantities[$o->offerId] ?? 0) > 0) {
+                        $_POST['answers']['guest_phone'] = $guestPhone;
+                    }
+                }
+            }
+        }
+
         $lines = [];
         $travellers = [];
         $answers = [];
