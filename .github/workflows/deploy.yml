@@ -44,8 +44,12 @@ jobs:
           ssh-keyscan -H "${{ secrets.DEPLOY_HOST }}" >> ~/.ssh/known_hosts
       - name: Rsync to server
         run: |
-          rsync -az --itemize-changes \
+          rsync -rlptz --no-owner --no-group --itemize-changes \
             -e "ssh -i ~/.ssh/deploy_key" \
             --exclude 'config/config.local.php' \
             bin lib src views public config .htaccess \
             "${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}:${{ secrets.DEPLOY_PATH }}/"
+      - name: Restore ownership
+        run: |
+          ssh -i ~/.ssh/deploy_key "${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}" \
+            "chown -R funexadmin:funexadmin '${{ secrets.DEPLOY_PATH }}'/{bin,lib,src,views,public,config,.htaccess}"
