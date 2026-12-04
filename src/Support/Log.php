@@ -10,6 +10,9 @@ final class Log
     private const LEVELS = ['debug' => 100, 'info' => 200, 'notice' => 250, 'warning' => 300, 'error' => 400, 'critical' => 500];
     private const SENSITIVE = '/authorization|api[-_]?key|token|password|passwd|secret|cookie|idempotency|card|cvv|iban|email|phone|dob|birth|firstname|lastname|first_name|last_name|guest|traveller|answers|^key$/i';
 
+    private const MAX_FILE_BYTES = 10 * 1048576;
+    private const MAX_BODY_CHARS = 4000;
+
     private static string $dir = '';
     private static int $min = 200;
     private static int $retentionDays = 14;
@@ -121,13 +124,11 @@ final class Log
         if ($curlError !== null) {
             $context['curlError'] = $curlError;
         }
-        if ($body !== null) {
-            $decodedBody = json_decode($body, true);
-            $context['responseBody'] = is_array($decodedBody) ? $decodedBody : $body;
+        if ($body !== null && ($status === 0 || $status >= 400)) {
+            $context['responseBody'] = self::clip($body);
         }
         if ($requestBody !== null) {
-            $decoded = json_decode($requestBody, true);
-            $context['requestBody'] = is_array($decoded) ? $decoded : $requestBody;
+            $context['requestBody'] = self::clip($requestBody);
         }
         self::write($level, 'API ' . $method . ' ' . self::path($url) . ' -> ' . ($status === 0 ? 'no response' : $status), $context);
     }
@@ -207,7 +208,7 @@ final class Log
         $stamp = gmdate('Y-m-d\TH:i:s', (int) $now) . sprintf('.%03dZ', ($now - floor($now)) * 1000);
         $json = $context === [] ? '' : ' ' . json_encode(self::redact($context), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PARTIAL_OUTPUT_ON_ERROR);
         $line = sprintf("%s [%s] [%s] %s%s\n", $stamp, strtoupper($level), self::$requestId, str_replace(["\r", "\n"], ' ', $message), $json);
-        $file = self::$dir . DIRECTORY_SEPARATOR . 'app-' . gmdate('Y-m-d') . '.log';
+        $file = self::currentFile();
         $isNew = !is_file($file);
         if (file_put_contents($file, $line, FILE_APPEND | LOCK_EX) === false) {
             error_log('Log write failed for ' . $file . ': ' . $line);
@@ -215,6 +216,20 @@ final class Log
         }
         if ($isNew) {
             self::prune();
+        }
+    }
+
+    private static function currentFile(): string
+    {
+        $base = self::$dir . DIRECTORY_SEPARATOR . 'app-' . gmdate('Y-m-d');
+        $part = 1;
+        while (true) {
+            $file = $base . ($part === 1 ? '' : '-' . $part) . '.log';
+            clearstatcache(true, $file);
+            if (!is_file($file) || filesize($file) < self::MAX_FILE_BYTES) {
+                return $file;
+            }
+            $part++;
         }
     }
 
@@ -226,6 +241,15 @@ final class Log
                 error_log('Log prune failed for ' . $f);
             }
         }
+    }
+
+    private static function clip(string $text): mixed
+    {
+        if (strlen($text) <= self::MAX_BODY_CHARS) {
+            $decoded = json_decode($text, true);
+            return is_array($decoded) ? $decoded : $text;
+        }
+        return substr($text, 0, self::MAX_BODY_CHARS) . '...[truncated ' . (strlen($text) - self::MAX_BODY_CHARS) . ' bytes]';
     }
 
     private static function mask(string $v): string

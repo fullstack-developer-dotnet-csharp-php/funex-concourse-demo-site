@@ -69,7 +69,7 @@ $config = [
     'log' => [
         'dir' => __DIR__ . '/../storage/logs',
         'level' => 'debug',
-        'retention_days' => 14,
+        'retention_days' => 30,
         'max_field' => 2000,
     ],
     'debug' => true,

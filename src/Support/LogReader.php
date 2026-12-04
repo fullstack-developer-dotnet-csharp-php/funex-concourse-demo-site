@@ -17,13 +17,13 @@ final class LogReader
         foreach (glob(self::dir() . DIRECTORY_SEPARATOR . 'app-*.log') ?: [] as $path) {
             $out[] = ['name' => basename($path), 'size' => (int) filesize($path), 'modified' => (int) filemtime($path)];
         }
-        usort($out, static fn(array $a, array $b) => strcmp($b['name'], $a['name']));
+        usort($out, static fn(array $a, array $b) => $b['modified'] <=> $a['modified'] ?: strcmp($b['name'], $a['name']));
         return $out;
     }
 
     public static function path(string $name): string
     {
-        if (preg_match('/^app-\d{4}-\d{2}-\d{2}\.log$/', $name) !== 1) {
+        if (preg_match('/^app-\d{4}-\d{2}-\d{2}(-\d+)?\.log$/', $name) !== 1) {
             throw new NotFoundException('Not a log file name: ' . $name);
         }
         $path = self::dir() . DIRECTORY_SEPARATOR . $name;
