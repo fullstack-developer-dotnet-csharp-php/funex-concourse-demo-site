@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Api\ApiException;
 use App\Models\Product;
 use App\Payments\CashfreeException;
 use App\Payments\Gateway;
@@ -10,11 +11,15 @@ use App\Payments\PendingStore;
 use App\Payments\StripeException;
 use App\Support\Config;
 use App\Support\Log;
+use App\Support\NotFoundException;
 use RuntimeException;
 use Throwable;
 
 final class Checkout
 {
+    private const RETRY_WINDOW_SECONDS = 900;
+    private const RETRY_INTERVAL_SECONDS = 20;
+
     public function __construct(private Concourse $api, private Gateway $gateway, private PendingStore $pending)
     {
     }
@@ -184,6 +189,9 @@ final class Checkout
         if (in_array($record['status'], ['booked', 'booking_failed'], true)) {
             return $record;
         }
+        if ($record['status'] === 'booking_retry') {
+            return $this->book($id, false);
+        }
 
         $provider = $record['provider'] ?? 'cashfree';
         if ($provider === 'stripe') {
@@ -195,22 +203,55 @@ final class Checkout
             return $this->pending->get($id);
         }
 
-        return $this->pending->mutate($id, function (array $r) use ($id): array {
-            if (in_array($r['status'], ['booked', 'booking_failed'], true)) {
+        return $this->book($id, false);
+    }
+
+    public function retry(string $id): array
+    {
+        $record = $this->pending->get($id);
+        if ($record === null) {
+            throw new NotFoundException('Unknown payment reference.');
+        }
+        if (!in_array($record['status'], ['booking_retry', 'booking_failed'], true)) {
+            return $record;
+        }
+        return $this->book($id, true);
+    }
+
+    private function book(string $id, bool $force): array
+    {
+        return $this->pending->mutate($id, function (array $r) use ($id, $force): array {
+            if ($r['status'] === 'booked') {
                 return $r;
             }
-            $r['status'] = 'paid';
+            if ($r['status'] === 'booking_failed' && !$force) {
+                return $r;
+            }
+            if ($r['status'] === 'booking_retry' && !$force && gmdate('c') < (string) ($r['nextRetryAt'] ?? '')) {
+                return $r;
+            }
+            $r['attempts'] = (int) ($r['attempts'] ?? 0) + 1;
             try {
                 $order = $this->api->purchase($r['attractionId'], $r['productId'], $r['body'], $id);
                 $r['status'] = 'booked';
                 $r['orderNumber'] = $order->orderNumber;
-                Log::info('Booking created after payment', ['ref' => $id, 'order' => $order->orderNumber]);
-                $r['orderNumber'] = $order->orderNumber;
+                unset($r['error'], $r['nextRetryAt']);
+                Log::info('Booking created after payment', ['ref' => $id, 'order' => $order->orderNumber, 'attempts' => $r['attempts']]);
                 TicketMailer::send($r);
             } catch (Throwable $e) {
-                $r['status'] = 'booking_failed';
                 $r['error'] = $e->getMessage();
-                Log::critical('Payment taken but the booking failed. Refund or rebook manually', ['ref' => $id, 'error' => $e->getMessage()]);
+                $transient = $e instanceof ApiException && ($e->status === 0 || $e->status === 429 || $e->status >= 500 || $e->errorCode === 'IDEMPOTENCY_IN_FLIGHT');
+                $r['firstFailedAt'] ??= gmdate('c');
+                $expired = time() - strtotime((string) $r['firstFailedAt']) > self::RETRY_WINDOW_SECONDS;
+                if ($transient && !$expired && !$force) {
+                    $r['status'] = 'booking_retry';
+                    $r['nextRetryAt'] = gmdate('c', time() + self::RETRY_INTERVAL_SECONDS);
+                    Log::warning('Booking attempt failed, will retry with the same idempotency key', ['ref' => $id, 'attempt' => $r['attempts'], 'error' => $e->getMessage()]);
+                } else {
+                    $r['status'] = 'booking_failed';
+                    unset($r['nextRetryAt']);
+                    Log::critical('Payment taken but the booking failed. Refund or rebook manually', ['ref' => $id, 'attempts' => $r['attempts'], 'error' => $e->getMessage()]);
+                }
             }
             return $r;
         });

@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
+use App\Api\ApiException;
 use App\Payments\Gateway;
 use App\Services\Concourse;
 use App\Support\Csrf;
@@ -171,7 +172,21 @@ final class BookingController
             return Response::redirect('/pay/checkout/' . rawurlencode($ref));
         }
 
-        $order = $this->api->purchase($attractionId, $productId, $body, $idempotencyKey);
+        try {
+            $order = $this->api->purchase($attractionId, $productId, $body, $idempotencyKey);
+        } catch (ApiException $e) {
+            if ($e->errorCode === 'SOLD_OUT') {
+                $this->refreshAvailability($attractionId, $productId, input($_POST, 'visitDate'));
+            }
+            throw $e;
+        }
         return Response::redirect('/orders/' . rawurlencode($order->orderNumber));
+    }
+
+    private function refreshAvailability(string $attractionId, string $productId, string $visitDate): void
+    {
+        if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $visitDate) === 1) {
+            $this->api->availability($attractionId, $productId, $visitDate, $visitDate, true);
+        }
     }
 }

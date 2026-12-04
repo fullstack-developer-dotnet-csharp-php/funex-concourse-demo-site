@@ -128,6 +128,7 @@ final class Kernel
         $r->add('GET', '/pay/checkout/{id}', fn(string $id) => $payments->checkout($id));
         $r->add('GET', '/pay/return', fn() => $payments->returned());
         $r->add('GET', '/pay/result/{id}', fn(string $id) => $payments->result($id));
+        $r->add('POST', '/pay/result/{id}/retry', fn(string $id) => $payments->retry($id));
         $r->add('GET', '/pay/result/{id}/voucher', fn(string $id) => $payments->voucher($id));
         $r->add('POST', '/pay/webhook', fn() => $payments->webhook());
         $r->add('POST', '/pay/webhook/stripe', fn() => $payments->stripeWebhook());

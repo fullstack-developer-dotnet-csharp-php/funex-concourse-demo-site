@@ -6,6 +6,7 @@ namespace App\Controllers;
 use App\Payments\Gateway;
 use App\Services\Concourse;
 use App\Support\Config;
+use App\Support\Csrf;
 use App\Support\Log;
 use App\Support\NotFoundException;
 use App\Support\Response;
@@ -52,10 +53,17 @@ final class PaymentController
         if ($record === null) {
             throw new NotFoundException('Unknown payment reference.');
         }
-        if (in_array($record['status'], ['awaiting_payment', 'paid'], true)) {
+        if (in_array($record['status'], ['awaiting_payment', 'paid', 'booking_retry'], true)) {
             $record = $this->gateway->checkout()->finalize($id);
         }
         return $this->page('pay/result', 'Booking status', ['record' => $record, 'debug' => Config::bool('debug') && \App\Support\Admin::isLoggedIn()]);
+    }
+
+    public function retry(string $id): Response
+    {
+        Csrf::verify();
+        $this->gateway->checkout()->retry($id);
+        return Response::redirect('/pay/result/' . rawurlencode($id));
     }
 
     public function voucher(string $id): Response
