@@ -40,6 +40,7 @@ final class BookingController
         $lines = [];
         $travellers = [];
         $answers = [];
+        $missing = [];
         $lineIndex = 0;
         $travellerNumber = 0;
         $byId = [];
@@ -53,14 +54,22 @@ final class BookingController
             if (!isset($byId[$offerId])) {
                 throw new RuntimeException('Unknown offer: ' . $offerId);
             }
+            $offer = $byId[$offerId];
             $lineIndex++;
             $lines[] = ['offerId' => (string) $offerId, 'quantity' => $qty];
+            $perTravellerFields = array_filter($offer->travellerFields, static fn(array $f) => ($f['per'] ?? 'traveller') === 'traveller');
+            $perTravellerQuestions = array_filter($offer->questions, static fn(array $q) => ($q['per'] ?? 'booking') === 'traveller');
             for ($num = 1; $num <= $qty; $num++) {
                 $travellerNumber++;
                 $row = ['line' => $lineIndex, 'num' => $num];
                 foreach ((array) ($_POST['traveller'][$offerId][$num] ?? []) as $field => $value) {
                     if (trim((string) $value) !== '') {
                         $row[(string) $field] = trim((string) $value);
+                    }
+                }
+                foreach ($perTravellerFields as $f) {
+                    if (!empty($f['required']) && trim((string) ($row[$f['field']] ?? '')) === '') {
+                        $missing[] = $offer->label . ' traveller ' . $num . ': ' . ($f['field'] ?? 'field');
                     }
                 }
                 if (count($row) > 2) {
@@ -70,6 +79,11 @@ final class BookingController
                     if (trim((string) $value) !== '') {
                         $unit = trim((string) ($_POST['tanswers_unit'][$offerId][$num][$key] ?? ''));
                         $answers[] = array_filter(['key' => (string) $key, 'value' => trim((string) $value), 'travellerNum' => $travellerNumber, 'unit' => $unit], static fn($v) => $v !== '');
+                    }
+                }
+                foreach ($perTravellerQuestions as $q) {
+                    if (!empty($q['required']) && trim((string) ($_POST['tanswers'][$offerId][$num][$q['key']] ?? '')) === '') {
+                        $missing[] = $offer->label . ' traveller ' . $num . ': ' . ($q['label'] ?? $q['key']);
                     }
                 }
             }
@@ -82,6 +96,35 @@ final class BookingController
                 $unit = trim((string) ($_POST['answers_unit'][$key] ?? ''));
                 $answers[] = array_filter(['key' => (string) $key, 'value' => trim((string) $value), 'unit' => $unit], static fn($v) => $v !== '');
             }
+        }
+        foreach ($byId as $offerId => $offer) {
+            if ((int) ($quantities[$offerId] ?? 0) < 1) {
+                continue;
+            }
+            foreach ($offer->travellerFields as $f) {
+                if (($f['per'] ?? 'traveller') !== 'booking' || empty($f['required'])) {
+                    continue;
+                }
+                $field = $f['field'] ?? '';
+                if (in_array($field, ['firstName', 'lastName', 'email'], true)) {
+                    continue;
+                }
+                $key = $field === 'phone' ? 'guest_phone' : 'guest_dob';
+                if (trim((string) ($_POST['answers'][$key] ?? '')) === '') {
+                    $missing[] = $offer->label . ': ' . $field;
+                }
+            }
+            foreach ($offer->questions as $q) {
+                if (($q['per'] ?? 'booking') !== 'booking' || empty($q['required'])) {
+                    continue;
+                }
+                if (trim((string) ($_POST['answers'][$q['key']] ?? '')) === '') {
+                    $missing[] = $offer->label . ': ' . ($q['label'] ?? $q['key']);
+                }
+            }
+        }
+        if ($missing !== []) {
+            throw new RuntimeException('Please fill in all required fields: ' . implode(', ', $missing) . '.');
         }
 
         $body = [

@@ -92,7 +92,7 @@ final class Client
             $responseHeaders = [];
             $payload = curl_exec($ch);
             $status = $payload === false ? 0 : (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
-            $transient = $payload === false || $status === 429 || $status === 502 || $status === 503 || $status === 504;
+            $transient = $payload === false || $status === 429 || $status === 500 || $status === 502 || $status === 503 || $status === 504;
             if (!$retryable || !$transient || $attempt >= 2) {
                 break;
             }

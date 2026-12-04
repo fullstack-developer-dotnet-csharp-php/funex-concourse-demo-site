@@ -320,6 +320,13 @@
     var fieldLabels = { firstName: 'First name', lastName: 'Last name', dob: 'Date of birth', email: 'Email', phone: 'Phone' };
     var fieldTypes = { dob: 'date', email: 'email', phone: 'text', firstName: 'text', lastName: 'text' };
 
+    function optionsFor(q) {
+        if (q.valuesFrom === 'availability' && entry && entry.questionValues && entry.questionValues[q.key]) {
+            return entry.questionValues[q.key];
+        }
+        return q.options;
+    }
+
     function update() {
         var total = 0;
         var any = false;
@@ -357,7 +364,7 @@
             (offer.questions || []).forEach(function (q) {
                 if (q.per === 'traveller' || seen[q.key]) { return; }
                 seen[q.key] = true;
-                bookingFields.appendChild(field('answers[' + q.key + ']', q.label || q.key, q.type, q.required, q.options, saved, q));
+                bookingFields.appendChild(field('answers[' + q.key + ']', q.label || q.key, q.type, q.required, optionsFor(q), saved, q));
             });
             var perTraveller = (offer.travellerFields || []).filter(function (f) { return f.per === 'traveller'; });
             var perQuestions = (offer.questions || []).filter(function (q) { return q.per === 'traveller'; });
@@ -370,7 +377,7 @@
                     grid.appendChild(field('traveller[' + offer.offerId + '][' + n + '][' + f.field + ']', fieldLabels[f.field] || f.field, fieldTypes[f.field] || 'text', f.required, null, saved));
                 });
                 perQuestions.forEach(function (q) {
-                    grid.appendChild(field('tanswers[' + offer.offerId + '][' + n + '][' + q.key + ']', q.label || q.key, q.type, q.required, q.options, saved, q));
+                    grid.appendChild(field('tanswers[' + offer.offerId + '][' + n + '][' + q.key + ']', q.label || q.key, q.type, q.required, optionsFor(q), saved, q));
                 });
                 box.appendChild(grid);
                 travellersEl.appendChild(box);

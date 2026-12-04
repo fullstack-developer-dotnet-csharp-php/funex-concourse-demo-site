@@ -21,7 +21,7 @@ $offerData = array_map(static fn(Offer $o) => [
 $calendarData = [];
 foreach ($days as $date => $entries) {
     foreach ($entries as $entry) {
-        $row = ['eventKey' => $entry['eventKey'], 'slot' => $entry['slot'] ?? null, 'offers' => []];
+        $row = ['eventKey' => $entry['eventKey'], 'slot' => $entry['slot'] ?? null, 'questionValues' => $entry['questionValues'] ?? null, 'offers' => []];
         foreach ($entry['offers'] ?? [] as $o) {
             $row['offers'][$o['offerId']] = ['price' => $o['price']['amount'] ?? null, 'capacity' => $o['capacity'] ?? null];
         }
