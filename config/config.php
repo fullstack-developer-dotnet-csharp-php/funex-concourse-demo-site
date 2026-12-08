@@ -6,6 +6,7 @@ $config = [
         'base_url' => 'https://api-staging.funexconcourse.com/v1',
         'key' => getenv('FUNEX_API_KEY') ?: '',
         'timeout' => 60,
+        'certification_id' => '',
     ],
     'site' => [
         'name' => 'Company Name',

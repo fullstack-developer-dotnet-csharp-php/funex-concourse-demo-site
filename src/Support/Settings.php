@@ -23,6 +23,7 @@ final class Settings
                 ['api.base_url', 'API base URL', 'url', 'Staging: https://api-staging.funexconcourse.com/v1'],
                 ['api.key', 'API key', 'secret', 'Sent as a Bearer token. Leave blank to keep the saved key.'],
                 ['api.timeout', 'Timeout (seconds)', 'int', 'Per API call.', 5, 300],
+                ['api.certification_id', 'Certification identifier', 'text', 'Sent as partnerOrderRef on every booking during a certification run. Leave blank otherwise.'],
             ],
             'Catalog storage' => [
                 ['store.driver', 'Storage driver', 'select', 'SleekDB keeps JSON files and needs no database. MySQL is faster and is included in most shared hosting plans.', ['sleek' => 'SleekDB (JSON files)', 'mysql' => 'MySQL']],

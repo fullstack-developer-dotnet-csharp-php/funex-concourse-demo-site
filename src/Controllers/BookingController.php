@@ -6,6 +6,7 @@ namespace App\Controllers;
 use App\Api\ApiException;
 use App\Payments\Gateway;
 use App\Services\Concourse;
+use App\Support\Config;
 use App\Support\Csrf;
 use App\Support\NotFoundException;
 use App\Support\Response;
@@ -142,7 +143,7 @@ final class BookingController
         $body = [
             'lines' => $lines,
             'guest' => array_filter(['first' => trim((string) $guest['first']), 'last' => trim((string) $guest['last']), 'email' => trim((string) ($guest['email'] ?? ''))], static fn($v) => $v !== ''),
-            'partnerOrderRef' => 'WEB-' . substr($idempotencyKey, 0, 12),
+            'partnerOrderRef' => Config::string('api.certification_id') ?: 'WEB-' . substr($idempotencyKey, 0, 12),
         ];
         $eventKey = input($_POST, 'eventKey');
         if ($eventKey !== '') {
