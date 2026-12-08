@@ -124,11 +124,12 @@ final class Log
         if ($curlError !== null) {
             $context['curlError'] = $curlError;
         }
-        if ($body !== null && ($status === 0 || $status >= 400)) {
-            $context['responseBody'] = self::clip($body);
+        $order = $method === 'POST';
+        if ($body !== null && ($order || $status === 0 || $status >= 400)) {
+            $context['responseBody'] = $order ? self::decode($body) : self::clip($body);
         }
         if ($requestBody !== null) {
-            $context['requestBody'] = self::clip($requestBody);
+            $context['requestBody'] = $order ? self::decode($requestBody) : self::clip($requestBody);
         }
         self::write($level, 'API ' . $method . ' ' . self::path($url) . ' -> ' . ($status === 0 ? 'no response' : $status), $context);
     }
@@ -180,6 +181,9 @@ final class Log
     public static function redact(mixed $value, string $key = ''): mixed
     {
         if ($key !== '' && preg_match(self::SENSITIVE, $key) === 1) {
+            if (is_array($value) && preg_match('/traveller|answers/i', $key) === 1) {
+                return self::maskEntries($value);
+            }
             return is_scalar($value) || $value === null ? self::mask((string) $value) : '[redacted]';
         }
         if (is_array($value)) {
@@ -241,6 +245,25 @@ final class Log
                 error_log('Log prune failed for ' . $f);
             }
         }
+    }
+
+    private static function maskEntries(array $value): array
+    {
+        $out = [];
+        foreach ($value as $k => $v) {
+            $out[$k] = match (true) {
+                is_array($v) => self::maskEntries($v),
+                in_array($k, ['line', 'num', 'key'], true) => $v,
+                default => self::mask((string) $v),
+            };
+        }
+        return $out;
+    }
+
+    private static function decode(string $text): mixed
+    {
+        $decoded = json_decode($text, true);
+        return is_array($decoded) ? $decoded : self::clip($text);
     }
 
     private static function clip(string $text): mixed
